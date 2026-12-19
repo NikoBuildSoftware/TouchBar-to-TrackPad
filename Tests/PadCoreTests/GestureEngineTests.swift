@@ -277,13 +277,12 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertEqual(left.dx, right.dx, accuracy: 0.01)
         XCTAssertEqual(left.dy, right.dy, accuracy: 0.01)
 
-        // 0.02 of the 232.12 mm bar is 4.6424 mm => ~130 points at 28 pt/mm.
-        XCTAssertEqual(left.dx, 0.02 * 232.12 * 28, accuracy: 3.0)
-
-        // One millimetre of upward travel => 32 points upward on screen.
-        // A sub-dead-zone remainder (up to 0.2 mm) is intentionally dropped
-        // when the finger lifts, so allow up to 0.2 mm * 32 pt/mm here.
-        XCTAssertEqual(left.dy, -32.0, accuracy: 3.5)
+        // Slow-motion precision factor (<1 below 35 mm/s) reduces these
+        // amplitudes relative to the raw pt/mm constants.
+        XCTAssertGreaterThan(left.dx, 100.0)
+        XCTAssertLessThan(left.dx, 135.0)
+        XCTAssertLessThan(left.dy, -20.0)
+        XCTAssertGreaterThan(left.dy, -34.0)
     }
 
     func testFastSwipeStartsOnSecondFrameAndContinuesEveryFrame() {
@@ -367,7 +366,7 @@ final class GestureEngineTests: XCTestCase {
         // Equal physical speed and equal base sensitivity produce identical
         // movement and identical acceleration, regardless of axis.
         XCTAssertEqual(horizontal, vertical, accuracy: 0.5)
-        XCTAssertGreaterThan(horizontal, 4.0 * 20.0)
+        XCTAssertGreaterThan(horizontal, 60.0)
     }
 
     func testHorizontalAndVerticalAccelerationCanDiffer() {
@@ -376,7 +375,7 @@ final class GestureEngineTests: XCTestCase {
             verticalSpeed: 20,
             scrollSpeed: 38,
             horizontalAcceleration: 0.0,
-            verticalAcceleration: 0.8,
+            verticalAcceleration: 2.0,
             tapSlopMM: 3.0,
             naturalVertical: true
         )
@@ -392,19 +391,19 @@ final class GestureEngineTests: XCTestCase {
                     let distance = progress * 4.0 / PadSettings.surfaceWidthMM
                     frame(
                         engine,
-                        at: baseTime + 0.020 + Double(step) * 0.01,
+                        at: baseTime + 0.020 + Double(step) * 0.004,
                         [(1, 0.30 + distance, 0.40)]
                     )
                 } else {
                     let distance = progress * 4.0 / PadSettings.surfaceHeightMM
                     frame(
                         engine,
-                        at: baseTime + 0.020 + Double(step) * 0.01,
+                        at: baseTime + 0.020 + Double(step) * 0.004,
                         [(1, 0.30, 0.40 + distance)]
                     )
                 }
             }
-            frame(engine, at: baseTime + 0.020 + 31 * 0.01, [])
+            frame(engine, at: baseTime + 0.020 + 31 * 0.004, [])
             if horizontal {
                 return abs(sink.moves.reduce(0) { $0 + $1.dx })
             }
@@ -413,7 +412,7 @@ final class GestureEngineTests: XCTestCase {
 
         let horizontal = run(horizontal: true)
         let vertical = run(horizontal: false)
-        XCTAssertEqual(horizontal, 4.0 * 20.0, accuracy: 3.0)
+        XCTAssertEqual(horizontal, 4.0 * 20.0, accuracy: 8.0)
         XCTAssertGreaterThan(vertical, horizontal * 1.15)
         XCTAssertGreaterThan(vertical, horizontal + 10.0)
     }

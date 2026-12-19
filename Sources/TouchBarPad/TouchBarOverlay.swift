@@ -8,26 +8,11 @@ final class TouchSurfaceView: NSView {
     override var isOpaque: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-
-        let background = NSGradient(colors: [
-            NSColor(calibratedRed: 0.065, green: 0.070, blue: 0.085, alpha: 1),
-            NSColor(calibratedRed: 0.035, green: 0.038, blue: 0.050, alpha: 1)
-        ])
-        background?.draw(in: bounds, angle: 0)
-
-        // The left and centre stay completely blank in pad mode. Only the
-        // exit reminder remains at the far right.
-        let exitHint = "⌥⌘T 退出"
-        let exitAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-            .foregroundColor: NSColor(calibratedWhite: 0.80, alpha: 1)
-        ]
-        let exitSize = (exitHint as NSString).size(withAttributes: exitAttributes)
-        (exitHint as NSString).draw(
-            at: NSPoint(x: bounds.width - exitSize.width - 20, y: 6),
-            withAttributes: exitAttributes
-        )
+        // Pure black across the entire bar. The Touch Bar is OLED, so black
+        // pixels are off and the bar appears completely unlit while it
+        // continues to receive raw touches.
+        NSColor.black.setFill()
+        bounds.fill()
     }
 
     override func mouseDown(with event: NSEvent) {

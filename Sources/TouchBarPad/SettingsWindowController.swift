@@ -164,7 +164,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         stack.addArrangedSubview(naturalScrollingCheckbox)
 
         let touchHint = NSTextField(
-            wrappingLabelWithString: "采用光学鼠标式相对移动：横向默认 16、纵向默认 20 点/毫米，加速度两轴统一为 0.40。轻击的单帧抖动不会移动光标；需连续两帧同向累计约 0.55 mm 才开始拖动。慢速拖动时确认位移会分帧平滑补回；快速滑动（平均每帧 0.8 mm 以上）第二帧立即补齐，之后同向加速每帧都直接输出，不会卡住。只有突然反向或静止后的异常跳动才暂存一帧，若随即抬手就丢弃。指针不做位置滤波，停手或松手立即停止。"
+            wrappingLabelWithString: "触摸屏式精度优化：横向默认 16、纵向默认 20 点/毫米，两轴统一加速 0.40。慢速移动（低于 35 mm/s）时指针增益从 60% 逐步升到 100%，小幅修正更稳；超过 35 mm/s 后才叠加高速加速。防误触门槛为连续两帧同向累计约 0.9 mm，0.15 mm 死区吸收手指抖动；快速滑动第二帧立即补齐，之后同向加速每帧直接输出。指针不做位置滤波，停手或松手立即停止。"
         )
         touchHint.font = NSFont.systemFont(ofSize: 11)
         touchHint.textColor = .secondaryLabelColor

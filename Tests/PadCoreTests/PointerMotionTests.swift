@@ -34,17 +34,27 @@ final class PointerMotionTests: XCTestCase {
     func testAccelerationCurveDependsOnlyOnPhysicalSpeed() {
         XCTAssertEqual(
             PointerAcceleration.boost(fingerSpeedMMPerSecond: 0, acceleration: 0.45),
+            0.60,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            PointerAcceleration.boost(fingerSpeedMMPerSecond: 35, acceleration: 0.45),
             1.0,
             accuracy: 0.0001
         )
         XCTAssertEqual(
-            PointerAcceleration.boost(fingerSpeedMMPerSecond: 40, acceleration: 0.45),
-            1.225,
+            PointerAcceleration.boost(fingerSpeedMMPerSecond: 80, acceleration: 0.40),
+            1.18,
             accuracy: 0.0001
         )
         XCTAssertEqual(
-            PointerAcceleration.boost(fingerSpeedMMPerSecond: 120, acceleration: 0.45),
-            PointerAcceleration.boost(fingerSpeedMMPerSecond: 400, acceleration: 0.45),
+            PointerAcceleration.boost(fingerSpeedMMPerSecond: 160, acceleration: 0.40),
+            1.50,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            PointerAcceleration.boost(fingerSpeedMMPerSecond: 160, acceleration: 0.40),
+            PointerAcceleration.boost(fingerSpeedMMPerSecond: 400, acceleration: 0.40),
             accuracy: 0.0001
         )
     }

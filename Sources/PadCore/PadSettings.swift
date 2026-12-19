@@ -99,17 +99,27 @@ public struct PadSettings: Equatable {
 /// millimetres per second. Horizontal and vertical axes can choose different
 /// acceleration strengths while using the same speed input.
 public enum PointerAcceleration {
-    public static let referenceFingerSpeedMMPerSecond = 80.0
-    public static let maximumSpeedTerm = 1.25
+    /// Below this speed a precision factor reduces pointer gain so small
+    /// corrective motions stay controllable.
+    public static let precisionRampEndMMPerSecond = 35.0
+    public static let minimumSlowFactor = 0.60
+    /// Past the precision ramp, fast flicks receive extra gain.
+    public static let fastRampRangeMMPerSecond = 100.0
+    public static let maximumFastTerm = 1.25
 
     public static func boost(
         fingerSpeedMMPerSecond: Double,
         acceleration: Double
     ) -> Double {
-        let normalizedSpeed = max(0.0, fingerSpeedMMPerSecond)
-            / referenceFingerSpeedMMPerSecond
-        let speedTerm = min(normalizedSpeed, maximumSpeedTerm)
-        return 1.0 + max(0.0, acceleration) * speedTerm
+        let speed = max(0.0, fingerSpeedMMPerSecond)
+        let precisionProgress = min(speed / precisionRampEndMMPerSecond, 1.0)
+        let slowFactor = minimumSlowFactor
+            + (1.0 - minimumSlowFactor) * precisionProgress
+        let fastTerm = min(
+            max(speed - precisionRampEndMMPerSecond, 0.0) / fastRampRangeMMPerSecond,
+            maximumFastTerm
+        )
+        return slowFactor * (1.0 + max(0.0, acceleration) * fastTerm)
     }
 }
 
@@ -117,9 +127,9 @@ public enum GestureTiming {
     /// There is no fixed time gate before pointer movement. The first
     /// contact starts controlling the cursor as soon as it moves physically
     /// beyond this small distance, so touch-to-motion latency is one frame.
-    public static let pointerStartThresholdMM: Double = 0.55
+    public static let pointerStartThresholdMM: Double = 0.90
     public static let pointerConfirmFrames: Int = 2
-    public static let pointerDeadzoneMM: Double = 0.08
+    public static let pointerDeadzoneMM: Double = 0.15
     public static let scrollStartThresholdMM: Double = 0.75
     public static let scrollConfirmFrames: Int = 2
     public static let pinchStartThresholdMM: Double = 1.50
