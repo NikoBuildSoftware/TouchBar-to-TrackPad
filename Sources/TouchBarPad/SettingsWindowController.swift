@@ -172,7 +172,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         stack.addArrangedSubview(touchHint)
 
         let gestureHint = NSTextField(
-            wrappingLabelWithString: "手势：单指轻点 = 左键单击；两指在 70 ms 内同时落下并轻点 = 右键；双指上下滑动 = 垂直滚轮，双指左右滑动 = 水平滚轮；双指左右分开 = 放大，左右捏合 = 缩小（标准触控板缩放事件，松手即结束）。垂直滚轮快速拨动后松手有惯性；水平滚轮无惯性。"
+            wrappingLabelWithString: "手势：单指轻点 = 左键单击；两指在 70 ms 内同时落下并轻点 = 右键；双指上下 = 垂直滚轮，双指左右 = 水平滚轮；双指分开/捏合 = 放大/缩小；三指左右滑动 = 跟随手指拖动切换屏幕空间（左滑到右边，右滑到左边；滑得够远松手完成，否则回弹）。垂直滚轮快速拨动后松手有惯性；水平滚轮无惯性。"
         )
         gestureHint.font = NSFont.systemFont(ofSize: 11)
         gestureHint.textColor = .secondaryLabelColor

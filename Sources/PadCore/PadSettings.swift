@@ -134,6 +134,10 @@ public enum GestureTiming {
     public static let scrollConfirmFrames: Int = 2
     public static let pinchStartThresholdMM: Double = 1.50
     public static let pinchConfirmFrames: Int = 2
+    public static let spaceSwipeStartThresholdMM: Double = 3.0
+    public static let spaceSwipeConfirmFrames: Int = 2
+    public static let spaceSwipeFullTravelMM: Double = 100.0
+    public static let spaceSwipeCommitThresholdMM: Double = 35.0
 
     /// Latest delay between the first and second finger landing for a
     /// simultaneous two-finger tap.

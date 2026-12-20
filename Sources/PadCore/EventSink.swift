@@ -26,6 +26,19 @@ public protocol PointerEventSink: AnyObject {
 
     /// Closes an open pinch gesture. Safe to call when none is open.
     func endPinch()
+
+    /// Starts an interactive native Dock-swipe gesture.
+    func beginSpaceSwipe(rightward: Bool)
+
+    /// Updates the live slide progress (signed, positive means moving to the
+    /// Space on the right) and signed Dock velocity.
+    func updateSpaceSwipe(progress: Double, velocity: Double)
+
+    /// Commits the interactive swipe with the final signed progress.
+    func endSpaceSwipe(progress: Double, velocity: Double)
+
+    /// Cancels the interactive swipe so the current Space snaps back.
+    func cancelSpaceSwipe()
 }
 
 public struct PadDiagnostics: Equatable {

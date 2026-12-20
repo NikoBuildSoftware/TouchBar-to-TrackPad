@@ -66,6 +66,14 @@ public final class GestureEngine {
         var pinchLastDeltaMM: Double = 0
         var pinchDirectionalFrames: Int = 0
         var pinchedThisGesture: Bool = false
+        var spaceSwipeFilterActive: Bool = false
+        var spaceSwipeLastXMM: Double = 0
+        var spaceSwipeLastYMM: Double = 0
+        var spaceSwipeTravelMM: Double = 0
+        var spaceSwipeDirection: Double = 0
+        var spaceSwipeFrames: Int = 0
+        var spaceSwipeTracking: Bool = false
+        var spaceSwipeClosed: Bool = false
 
         init(startTime: Double, landingXMM: Double, landingYMM: Double) {
             self.startTime = startTime
@@ -117,7 +125,17 @@ public final class GestureEngine {
     }
 
     deinit {
+        if gesture?.spaceSwipeTracking == true {
+            sink.cancelSpaceSwipe()
+        }
         momentumTimer?.cancel()
+    }
+
+    private func cancelSpaceSwipeLocked() {
+        guard gesture?.spaceSwipeTracking == true else { return }
+        sink.cancelSpaceSwipe()
+        gesture?.spaceSwipeTracking = false
+        gesture?.spaceSwipeClosed = true
     }
 
     /// Enables or disables frame handling. Disabling also discards any
@@ -126,6 +144,7 @@ public final class GestureEngine {
         lock.lock()
         defer { lock.unlock() }
         isEnabled = enabled
+        cancelSpaceSwipeLocked()
         gesture = nil
         scrollFilter.reset()
         scrollFilterX.reset()
@@ -142,6 +161,7 @@ public final class GestureEngine {
     public func cancelGesture() {
         lock.lock()
         defer { lock.unlock() }
+        cancelSpaceSwipeLocked()
         gesture = nil
         scrollFilter.reset()
         scrollFilterX.reset()
@@ -232,7 +252,7 @@ public final class GestureEngine {
                 if current.contactCount == 2 {
                     current.secondDownTime = timestamp
                 }
-                if current.contactCount > 2 {
+                if current.contactCount > 3 {
                     current.invalid = true
                 }
                 current.active[touch.identifier] = ContactState(
@@ -251,7 +271,7 @@ public final class GestureEngine {
         }
 
         current.maxConcurrent = max(current.maxConcurrent, currentIdentifiers.count)
-        if currentIdentifiers.count > 2 {
+        if currentIdentifiers.count > 3 {
             current.invalid = true
         }
 
@@ -260,17 +280,44 @@ public final class GestureEngine {
             return
         }
 
+        if current.spaceSwipeTracking, currentIdentifiers.count != 3 {
+            finishSpaceSwipe(
+                gesture: &current,
+                commit: current.spaceSwipeTravelMM >= GestureTiming.spaceSwipeCommitThresholdMM
+            )
+        }
         let centroid = centroidFor(activeIdentifiers: currentIdentifiers, touches: byIdentifier)
         let onlyOneContact = currentIdentifiers.count == 1 &&
             current.contactCount == 1 &&
             current.seenIdentifiers.count == 1 &&
             !current.pointerSuppressed
 
+        // Three fingers moving horizontally switch Spaces with the same
+        // native Dock-swipe gesture a trackpad produces.
+        if currentIdentifiers.count == 3,
+           current.active.count == 3,
+           current.contactCount == 3,
+           current.maxConcurrent == 3,
+           !current.invalid,
+           !current.scrolledThisGesture,
+           !current.pinchedThisGesture,
+           !current.movedThisGesture {
+            processSpaceSwipe(
+                centroidXNormalized: centroid.x,
+                centroidYNormalized: centroid.y,
+                timestamp: timestamp,
+                settings: settings,
+                gesture: &current
+            )
+        }
+
         // Two fingers that have not already moved the pointer form a scroll
         // gesture. Their centroid drives a vertical wheel; small movements
         // below the scroll start threshold remain a two-finger tap.
         if currentIdentifiers.count == 2,
            current.active.count == 2,
+           current.contactCount == 2,
+           current.maxConcurrent == 2,
            !current.invalid,
            !current.movedThisGesture,
            !current.pointerActive {
@@ -519,6 +566,119 @@ public final class GestureEngine {
         } else {
             sink.scroll(deltaY: wholePoints)
         }
+    }
+
+    private func processSpaceSwipe(
+        centroidXNormalized: Double,
+        centroidYNormalized: Double,
+        timestamp: Double,
+        settings: PadSettings,
+        gesture: inout ActiveGesture
+    ) {
+        let centroidXMM = centroidXNormalized * PadSettings.surfaceWidthMM
+        let centroidYMM = centroidYNormalized * PadSettings.surfaceHeightMM
+        if !gesture.spaceSwipeFilterActive {
+            gesture.spaceSwipeFilterActive = true
+            gesture.spaceSwipeLastXMM = centroidXMM
+            gesture.spaceSwipeLastYMM = centroidYMM
+            return
+        }
+        guard !gesture.spaceSwipeClosed else { return }
+        let deltaXMM = centroidXMM - gesture.spaceSwipeLastXMM
+        let deltaYMM = centroidYMM - gesture.spaceSwipeLastYMM
+        gesture.spaceSwipeLastXMM = centroidXMM
+        gesture.spaceSwipeLastYMM = centroidYMM
+        let horizontalMain = abs(deltaXMM) > abs(deltaYMM) * 1.2 && abs(deltaXMM) >= 0.02
+        let direction = deltaXMM > 0 ? 1.0 : -1.0
+
+        if gesture.spaceSwipeTracking {
+            if horizontalMain, direction != gesture.spaceSwipeDirection {
+                finishSpaceSwipe(gesture: &gesture, commit: false)
+                return
+            }
+            if horizontalMain {
+                gesture.spaceSwipeTravelMM += abs(deltaXMM)
+                let progress = currentSpaceSwipeProgress(gesture.spaceSwipeTravelMM,
+                                                         direction: gesture.spaceSwipeDirection)
+                let velocity = gesture.spaceSwipeDirection < 0 ? 1.0 : -1.0
+                sink.updateSpaceSwipe(progress: progress, velocity: velocity)
+            } else {
+                // Fingers still down but stationary (or drifting vertically):
+                // keep the live transition parked where it is. Sending a
+                // zero-velocity changed frame prevents the Dock from treating
+                // the pause as a cancelled swipe and snapping back.
+                let progress = currentSpaceSwipeProgress(
+                    gesture.spaceSwipeTravelMM,
+                    direction: gesture.spaceSwipeDirection
+                )
+                sink.updateSpaceSwipe(progress: progress, velocity: 0)
+            }
+            return
+        }
+
+        if horizontalMain {
+            if gesture.spaceSwipeDirection == direction {
+                gesture.spaceSwipeTravelMM += abs(deltaXMM)
+                gesture.spaceSwipeFrames += 1
+            } else {
+                gesture.spaceSwipeDirection = direction
+                gesture.spaceSwipeTravelMM = abs(deltaXMM)
+                gesture.spaceSwipeFrames = 1
+            }
+        } else if abs(deltaYMM) > abs(deltaXMM) * 1.2,
+                  abs(deltaYMM) >= 0.02 {
+            gesture.spaceSwipeDirection = 0
+            gesture.spaceSwipeTravelMM = 0
+            gesture.spaceSwipeFrames = 0
+        } else if abs(deltaXMM) < 0.01, abs(deltaYMM) < 0.01 {
+            gesture.spaceSwipeDirection = 0
+            gesture.spaceSwipeTravelMM = 0
+            gesture.spaceSwipeFrames = 0
+        }
+
+        guard gesture.spaceSwipeFrames >= GestureTiming.spaceSwipeConfirmFrames,
+              gesture.spaceSwipeTravelMM >= GestureTiming.spaceSwipeStartThresholdMM else {
+            return
+        }
+        gesture.spaceSwipeTracking = true
+        let rightward = gesture.spaceSwipeDirection < 0
+        let sign = rightward ? 1.0 : -1.0
+        sink.beginSpaceSwipe(rightward: rightward)
+        sink.updateSpaceSwipe(
+            progress: currentSpaceSwipeProgress(
+                gesture.spaceSwipeTravelMM,
+                direction: gesture.spaceSwipeDirection
+            ),
+            velocity: sign
+        )
+        diagnostics.lastAction = "切换空间"
+    }
+
+    private func currentSpaceSwipeProgress(_ travelMM: Double, direction: Double) -> Double {
+        let magnitude = min(
+            max(travelMM / GestureTiming.spaceSwipeFullTravelMM, 0.0),
+            0.98
+        )
+        // Fingers moving left reveal the Space on the right: positive Dock
+        // progress. Fingers moving right give negative progress.
+        return (direction < 0 ? 1.0 : -1.0) * magnitude
+    }
+
+    private func finishSpaceSwipe(gesture: inout ActiveGesture, commit: Bool) {
+        guard gesture.spaceSwipeTracking else { return }
+        if commit {
+            let progress = currentSpaceSwipeProgress(
+                gesture.spaceSwipeTravelMM,
+                direction: gesture.spaceSwipeDirection
+            )
+            let velocity = gesture.spaceSwipeDirection < 0 ? 1.0 : -1.0
+            sink.endSpaceSwipe(progress: progress, velocity: velocity)
+            diagnostics.lastAction = "切换空间"
+        } else {
+            sink.cancelSpaceSwipe()
+        }
+        gesture.spaceSwipeTracking = false
+        gesture.spaceSwipeClosed = true
     }
 
     private func emitPinch(deltaSepMM: Double, previousSepMM: Double) {
@@ -813,7 +973,14 @@ public final class GestureEngine {
             pinchFilter.reset()
             sink.endPinch()
         }
-        guard let finished = gesture else { return }
+        guard var finished = gesture else { return }
+        if finished.spaceSwipeTracking {
+            finishSpaceSwipe(
+                gesture: &finished,
+                commit: finished.spaceSwipeTravelMM >= GestureTiming.spaceSwipeCommitThresholdMM
+            )
+            gesture = finished
+        }
 
         let duration = timestamp - finished.startTime
         let releaseGap: Double
@@ -843,6 +1010,7 @@ public final class GestureEngine {
            duration <= GestureTiming.singleTapMaxDuration,
            !finished.movedThisGesture,
            !finished.pinchedThisGesture,
+           !finished.spaceSwipeClosed,
            movedWithinSlop {
             diagnostics.lastAction = "单击"
             sink.leftClick(count: 1)
@@ -861,6 +1029,7 @@ public final class GestureEngine {
            !finished.movedThisGesture,
            !finished.scrolledThisGesture,
            !finished.pinchedThisGesture,
+           !finished.spaceSwipeClosed,
            movedWithinSlop {
             diagnostics.lastAction = "右键"
             sink.rightClick()

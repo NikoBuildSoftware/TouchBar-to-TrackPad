@@ -7,6 +7,7 @@ import PadCore
 final class CGEventSink: PointerEventSink {
     private let eventSource = CGEventSource(stateID: .hidSystemState)
     private var isPinching = false
+    private var isSpaceSwipeActive = false
     private lazy var gestureSenderID: UInt64 = Self.findTrackpadSenderID() ?? 0
     private let clickQueue = DispatchQueue(
         label: "local.touchbarpad.clicks",
@@ -99,6 +100,58 @@ final class CGEventSink: PointerEventSink {
         guard isPinching else { return }
         postGestureEvent(phase: 4, delta: 0, senderID: gestureSenderID)
         isPinching = false
+    }
+
+    func beginSpaceSwipe(rightward: Bool) {
+        guard !isSpaceSwipeActive else { return }
+        isSpaceSwipeActive = true
+        let tiny = Double(Float.leastNonzeroMagnitude)
+        postDockSwipe(
+            phase: 1,
+            progress: rightward ? tiny : -tiny,
+            velocity: rightward ? 1.0 : -1.0
+        )
+    }
+
+    func updateSpaceSwipe(progress: Double, velocity: Double) {
+        guard isSpaceSwipeActive else { return }
+        postDockSwipe(
+            phase: 2,
+            progress: min(max(progress, -0.98), 0.98),
+            velocity: velocity
+        )
+    }
+
+    func endSpaceSwipe(progress: Double, velocity: Double) {
+        guard isSpaceSwipeActive else { return }
+        postDockSwipe(
+            phase: 4,
+            progress: min(max(progress, -1.0), 1.0),
+            velocity: velocity
+        )
+        isSpaceSwipeActive = false
+    }
+
+    func cancelSpaceSwipe() {
+        guard isSpaceSwipeActive else { return }
+        postDockSwipe(phase: 8, progress: 0, velocity: 0)
+        isSpaceSwipeActive = false
+    }
+
+    private func postDockSwipe(phase: Int64, progress: Double, velocity: Double) {
+        guard let event = CGEvent(source: nil) else { return }
+        event.setIntegerValueField(Self.rawField(55), value: 30)  // Dock control
+        event.setIntegerValueField(Self.rawField(110), value: 23) // Dock swipe
+        event.setIntegerValueField(Self.rawField(132), value: phase)
+        event.setDoubleValueField(Self.rawField(124), value: progress)
+        event.setIntegerValueField(Self.rawField(123), value: 1) // horizontal
+        event.setDoubleValueField(Self.rawField(129), value: velocity)
+        event.setDoubleValueField(Self.rawField(130), value: velocity)
+        event.post(tap: .cgSessionEventTap)
+    }
+
+    private static func rawField(_ raw: UInt32) -> CGEventField {
+        unsafeBitCast(raw, to: CGEventField.self)
     }
 
     /// Posts the undocumented trackpad zoom stream: a bare type-29 container

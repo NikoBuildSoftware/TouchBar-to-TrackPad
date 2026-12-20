@@ -10,6 +10,10 @@ final class GestureEngineTests: XCTestCase {
         var horizontalScrolls: [Int32] = []
         var pinches: [Double] = []
         var pinchEnds: Int = 0
+        var spaceSwipeBegins: [Bool] = []
+        var spaceSwipeProgress: [Double] = []
+        var spaceSwipeEnds: [Double] = []
+        var spaceSwipeCancels: Int = 0
 
         func movePointer(dx: Double, dy: Double) {
             moves.append((dx, dy))
@@ -37,6 +41,22 @@ final class GestureEngineTests: XCTestCase {
 
         func endPinch() {
             pinchEnds += 1
+        }
+
+        func beginSpaceSwipe(rightward: Bool) {
+            spaceSwipeBegins.append(rightward)
+        }
+
+        func updateSpaceSwipe(progress: Double, velocity: Double) {
+            spaceSwipeProgress.append(progress)
+        }
+
+        func endSpaceSwipe(progress: Double, velocity: Double) {
+            spaceSwipeEnds.append(progress)
+        }
+
+        func cancelSpaceSwipe() {
+            spaceSwipeCancels += 1
         }
     }
 
@@ -674,7 +694,7 @@ final class GestureEngineTests: XCTestCase {
         // 0.002 of the bar is 0.464 mm per 16 ms: a deliberately slow,
         // steady drag. The first frame only arms the tap-safe gate; the
         // second confirms and starts, then every frame emits its increment.
-        for step in 1...6 {
+        for step in 1...8 {
             frame(
                 engine,
                 at: baseTime + Double(step) * 0.016,
@@ -804,6 +824,151 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertTrue(zoomOutSink.scrolls.isEmpty)
         XCTAssertTrue(zoomOutSink.horizontalScrolls.isEmpty)
         XCTAssertEqual(zoomOutSink.rightClicks, 0)
+    }
+
+    func testThreeFingerSwipeLeftSwitchesToRightSpaceOnce() {
+        let (engine, sink, _) = makeEngine()
+        let baseTime = 12_000.0
+        let starts: [(Int32, Double, Double)] = [
+            (1, 0.30, 0.40), (2, 0.45, 0.40), (3, 0.60, 0.40)
+        ]
+        frame(engine, at: baseTime, starts)
+        frame(engine, at: baseTime + 0.016, starts)
+        let stepMM = 5.0 / PadSettings.surfaceWidthMM
+        for step in 1...8 {
+            let shift = -stepMM * Double(step)
+            frame(
+                engine,
+                at: baseTime + 0.016 + Double(step) * 0.016,
+                [
+                    (1, 0.30 + shift, 0.40),
+                    (2, 0.45 + shift, 0.40),
+                    (3, 0.60 + shift, 0.40)
+                ]
+            )
+        }
+
+        // Moving the fingers left reveals the Space on the right. Progress is
+        // emitted live while the fingers are still down and commits on lift.
+        XCTAssertEqual(sink.spaceSwipeBegins, [true])
+        XCTAssertFalse(sink.spaceSwipeProgress.isEmpty)
+        XCTAssertGreaterThan(sink.spaceSwipeProgress.last ?? 0, 0.35)
+        XCTAssertTrue(sink.spaceSwipeEnds.isEmpty)
+        XCTAssertTrue(sink.moves.isEmpty)
+        XCTAssertTrue(sink.clicks.isEmpty)
+        XCTAssertEqual(sink.rightClicks, 0)
+        XCTAssertTrue(sink.scrolls.isEmpty)
+        XCTAssertTrue(sink.horizontalScrolls.isEmpty)
+        XCTAssertTrue(sink.pinches.isEmpty)
+        let progressFramesBeforePause = sink.spaceSwipeProgress.count
+        let progressBeforePause = sink.spaceSwipeProgress.last ?? 0
+        let heldShift = -stepMM * 8.0
+        frame(
+            engine,
+            at: baseTime + 0.016 + 9 * 0.016,
+            [
+                (1, 0.30 + heldShift, 0.40),
+                (2, 0.45 + heldShift, 0.40),
+                (3, 0.60 + heldShift, 0.40)
+            ]
+        )
+        // A stationary finger hold must keep the transition parked: no
+        // cancel, no snap-back, and progress remains at the same value.
+        XCTAssertGreaterThan(sink.spaceSwipeProgress.count, progressFramesBeforePause)
+        XCTAssertEqual(sink.spaceSwipeProgress.last ?? 0, progressBeforePause, accuracy: 0.0001)
+        XCTAssertEqual(sink.spaceSwipeCancels, 0)
+        XCTAssertTrue(sink.spaceSwipeEnds.isEmpty)
+        frame(engine, at: baseTime + 0.016 + 10 * 0.016, [])
+        XCTAssertEqual(sink.spaceSwipeEnds.count, 1)
+        XCTAssertEqual(sink.spaceSwipeEnds.last ?? 0, 0.40, accuracy: 0.01)
+        XCTAssertEqual(sink.spaceSwipeCancels, 0)
+        XCTAssertEqual(sink.spaceSwipeBegins.count, 1)
+        XCTAssertTrue(sink.clicks.isEmpty)
+        XCTAssertEqual(sink.rightClicks, 0)
+        XCTAssertTrue(sink.scrolls.isEmpty)
+    }
+
+    func testThreeFingerSwipeRightSwitchesToLeftSpace() {
+        let (engine, sink, _) = makeEngine()
+        let baseTime = 12_250.0
+        let starts: [(Int32, Double, Double)] = [
+            (1, 0.25, 0.40), (2, 0.40, 0.40), (3, 0.55, 0.40)
+        ]
+        frame(engine, at: baseTime, starts)
+        frame(engine, at: baseTime + 0.016, starts)
+        let stepMM = 5.0 / PadSettings.surfaceWidthMM
+        for step in 1...8 {
+            let shift = stepMM * Double(step)
+            frame(
+                engine,
+                at: baseTime + 0.016 + Double(step) * 0.016,
+                [
+                    (1, 0.25 + shift, 0.40),
+                    (2, 0.40 + shift, 0.40),
+                    (3, 0.55 + shift, 0.40)
+                ]
+            )
+        }
+        XCTAssertEqual(sink.spaceSwipeBegins, [false])
+        XCTAssertLessThan(sink.spaceSwipeProgress.last ?? 0, -0.35)
+        frame(engine, at: baseTime + 0.016 + 9 * 0.016, [])
+        XCTAssertEqual(sink.spaceSwipeEnds.count, 1)
+        XCTAssertEqual(sink.spaceSwipeEnds.last ?? 0, -0.40, accuracy: 0.01)
+        XCTAssertEqual(sink.spaceSwipeCancels, 0)
+        XCTAssertTrue(sink.moves.isEmpty)
+        XCTAssertTrue(sink.clicks.isEmpty)
+        XCTAssertTrue(sink.scrolls.isEmpty)
+    }
+
+    func testThreeFingerRestDoesNotSwitchSpaces() {
+        let (engine, sink, _) = makeEngine()
+        let baseTime = 12_500.0
+        let points: [(Int32, Double, Double)] = [
+            (1, 0.25, 0.40),
+            (2, 0.40, 0.40),
+            (3, 0.55, 0.40)
+        ]
+        frame(engine, at: baseTime, points)
+        frame(engine, at: baseTime + 0.016, points)
+        frame(engine, at: baseTime + 0.032, points)
+        frame(engine, at: baseTime + 0.048, [])
+
+        XCTAssertTrue(sink.spaceSwipeBegins.isEmpty)
+        XCTAssertTrue(sink.spaceSwipeProgress.isEmpty)
+        XCTAssertTrue(sink.spaceSwipeEnds.isEmpty)
+        XCTAssertEqual(sink.spaceSwipeCancels, 0)
+        XCTAssertTrue(sink.moves.isEmpty)
+        XCTAssertTrue(sink.clicks.isEmpty)
+        XCTAssertEqual(sink.rightClicks, 0)
+        XCTAssertTrue(sink.scrolls.isEmpty)
+        XCTAssertTrue(sink.pinches.isEmpty)
+    }
+
+    func testShortThreeFingerSwipeCancelsAndSnapsBack() {
+        let (engine, sink, _) = makeEngine()
+        let baseTime = 12_750.0
+        let starts: [(Int32, Double, Double)] = [
+            (1, 0.30, 0.40), (2, 0.45, 0.40), (3, 0.60, 0.40)
+        ]
+        frame(engine, at: baseTime, starts)
+        frame(engine, at: baseTime + 0.016, starts)
+        let stepMM = 5.0 / PadSettings.surfaceWidthMM
+        for step in 1...3 {
+            let shift = -stepMM * Double(step)
+            frame(
+                engine,
+                at: baseTime + 0.016 + Double(step) * 0.016,
+                [
+                    (1, 0.30 + shift, 0.40),
+                    (2, 0.45 + shift, 0.40),
+                    (3, 0.60 + shift, 0.40)
+                ]
+            )
+        }
+        frame(engine, at: baseTime + 0.016 + 4 * 0.016, [])
+        XCTAssertEqual(sink.spaceSwipeBegins, [true])
+        XCTAssertEqual(sink.spaceSwipeCancels, 1)
+        XCTAssertTrue(sink.spaceSwipeEnds.isEmpty)
     }
 
 }
